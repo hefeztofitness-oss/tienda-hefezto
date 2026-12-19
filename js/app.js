@@ -9,8 +9,8 @@ const num = (v) => (v == null || v === '' || Number.isNaN(+v) ? null : Math.max(
 const money = (n) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-const DEPTS = ['Máquinas', 'Barras y discos', 'Mancuernas y pesas', 'Bancos y home gym', 'Cardio', 'Accesorios'];
-const DEPT_IMG = { 'Máquinas': 181, 'Barras y discos': 21, 'Mancuernas y pesas': 29, 'Bancos y home gym': 104, 'Cardio': 292, 'Accesorios': 51 };
+const DEPTS = ['Máquinas pin loaded', 'Máquinas plate loaded', 'Barras y discos', 'Mancuernas y pesas', 'Bancos y home gym', 'Cardio', 'Accesorios'];
+const DEPT_IMG = { 'Máquinas pin loaded': 181, 'Máquinas plate loaded': 199, 'Barras y discos': 21, 'Mancuernas y pesas': 29, 'Bancos y home gym': 104, 'Cardio': 292, 'Accesorios': 51 };
 const SORTS = [['', 'Destacados'], ['pa', 'Precio: menor a mayor'], ['pd', 'Precio: mayor a menor'], ['az', 'Nombre: A a Z']];
 const RANGES = [[null, 1000, 'Hasta $1,000'], [1000, 5000, '$1,000 a $5,000'], [5000, 20000, '$5,000 a $20,000'], [20000, 50000, '$20,000 a $50,000'], [50000, null, 'Más de $50,000']];
 const EMPTY = { d: '', l: [], q: '', min: null, max: null, s: '', a: false };
