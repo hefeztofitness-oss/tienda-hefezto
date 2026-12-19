@@ -12,8 +12,11 @@ create table if not exists public.products (
   images      jsonb not null default '[]'::jsonb,   -- ["img/035-0.webp", ...]
   sort        integer not null default 0,
   active      boolean not null default true,
+  in_stock    boolean not null default true,   -- false = agotado (oculto salvo que se pida verlo)
   updated_at  timestamptz not null default now()
 );
+
+alter table public.products add column if not exists in_stock boolean not null default true;
 
 alter table public.products enable row level security;
 

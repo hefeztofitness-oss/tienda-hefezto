@@ -13,7 +13,7 @@ const DEPTS = ['Máquinas', 'Barras y discos', 'Mancuernas y pesas', 'Bancos y h
 const DEPT_IMG = { 'Máquinas': 181, 'Barras y discos': 21, 'Mancuernas y pesas': 29, 'Bancos y home gym': 104, 'Cardio': 292, 'Accesorios': 51 };
 const SORTS = [['', 'Destacados'], ['pa', 'Precio: menor a mayor'], ['pd', 'Precio: mayor a menor'], ['az', 'Nombre: A a Z']];
 const RANGES = [[null, 1000, 'Hasta $1,000'], [1000, 5000, '$1,000 a $5,000'], [5000, 20000, '$5,000 a $20,000'], [20000, 50000, '$20,000 a $50,000'], [50000, null, 'Más de $50,000']];
-const EMPTY = { d: '', l: [], q: '', min: null, max: null, s: '' };
+const EMPTY = { d: '', l: [], q: '', min: null, max: null, s: '', a: false };
 const ICON = {
   search: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>',
   filter: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>',
@@ -33,18 +33,19 @@ async function loadProducts() {
   let rows = null;
   if (CONFIG.supabaseUrl && CONFIG.supabaseKey) {
     try {
-      const url = `${CONFIG.supabaseUrl.replace(/\/$/, '')}/rest/v1/products?select=id,slug,name,department,line,price,variants,images,sort&active=eq.true&order=sort.asc`;
+      const url = `${CONFIG.supabaseUrl.replace(/\/$/, '')}/rest/v1/products?select=id,slug,name,department,line,price,variants,images,sort,in_stock&active=eq.true&order=sort.asc`;
       const r = await fetch(url, { headers: { apikey: CONFIG.supabaseKey }, signal: AbortSignal.timeout(8000) });
       if (r.ok) rows = await r.json();
     } catch { /* se usa el respaldo local */ }
   }
   if (!Array.isArray(rows) || !rows.length) rows = await (await fetch('data/products.json')).json();
   products = rows.map((p) => {
-    const variants = (Array.isArray(p.variants) ? p.variants : []).filter((v) => v && v.label != null && !Number.isNaN(+v.price)).map((v) => ({ label: String(v.label), price: +v.price }));
-    const prices = variants.length ? variants.map((v) => v.price) : [+p.price || 0];
+    const variants = (Array.isArray(p.variants) ? p.variants : []).filter((v) => v && v.label != null && !Number.isNaN(+v.price)).map((v) => ({ label: String(v.label), price: +v.price, out: !!v.out }));
+    const avail = variants.filter((v) => !v.out);
+    const prices = variants.length ? (avail.length ? avail : variants).map((v) => v.price) : [+p.price || 0];
     return {
       id: p.id, slug: String(p.slug), name: String(p.name), department: String(p.department), line: String(p.line),
-      price: +p.price || 0, variants, images: Array.isArray(p.images) ? p.images.map(String) : [],
+      price: +p.price || 0, stock: p.in_stock !== false && (!variants.length || avail.length > 0), variants, images: Array.isArray(p.images) ? p.images.map(String) : [],
       min: Math.min(...prices), max: Math.max(...prices), ds: slugify(p.department), ls: slugify(p.line),
       hay: norm([p.name, p.line, p.department, ...variants.map((v) => v.label)].join(' ')),
     };
@@ -53,12 +54,13 @@ async function loadProducts() {
   for (const p of products) { bySlug.set(p.slug, p); byId.set(p.id, p); }
 }
 
-function linesOf(ds) {
+/** Líneas de una categoría; `all` = false cuenta solo los productos disponibles. */
+function linesOf(ds, all = true) {
   const m = new Map();
   for (const p of products) {
     if (ds && p.ds !== ds) continue;
     if (!m.has(p.ls)) m.set(p.ls, { slug: p.ls, name: p.line, n: 0 });
-    m.get(p.ls).n++;
+    if (all || p.stock) m.get(p.ls).n++;
   }
   return [...m.values()];
 }
@@ -67,6 +69,7 @@ const depts = () => DEPTS.filter((d) => products.some((p) => p.department === d)
 
 function applyFilters(f) {
   let r = products;
+  if (!f.a) r = r.filter((p) => p.stock);
   if (f.d) r = r.filter((p) => p.ds === f.d);
   if (f.l.length) r = r.filter((p) => f.l.includes(p.ls));
   if (f.q.trim()) { const ts = norm(f.q).split(/\s+/).filter(Boolean); r = r.filter((p) => ts.every((t) => p.hay.includes(t))); }
@@ -87,7 +90,7 @@ function parse() {
   if (seg[0] === 'p' && seg[1]) return { view: 'product', slug: decodeURIComponent(seg[1]) };
   if (seg[0] === 'carrito') return { view: 'cart' };
   const q = new URLSearchParams(qs);
-  return { view: 'home', f: { d: q.get('d') || '', l: (q.get('l') || '').split(',').filter(Boolean), q: q.get('q') || '', min: num(q.get('min')), max: num(q.get('max')), s: q.get('s') || '' } };
+  return { view: 'home', f: { d: q.get('d') || '', l: (q.get('l') || '').split(',').filter(Boolean), q: q.get('q') || '', min: num(q.get('min')), max: num(q.get('max')), s: q.get('s') || '', a: q.get('a') === '1' } };
 }
 function homeHash(f) {
   const q = new URLSearchParams();
@@ -97,6 +100,7 @@ function homeHash(f) {
   if (f.min != null) q.set('min', f.min);
   if (f.max != null) q.set('max', f.max);
   if (f.s) q.set('s', f.s);
+  if (f.a) q.set('a', '1');
   const s = q.toString();
   return '#/' + (s ? '?' + s : '');
 }
@@ -127,8 +131,8 @@ function route() {
 
 /* ---------- Inicio ---------- */
 const card = (p) => `
-  <a class="card" href="#/p/${encodeURIComponent(p.slug)}">
-    <div class="tile"><img src="${esc(p.images[0] || '')}" alt="" loading="lazy" decoding="async"></div>
+  <a class="card${p.stock ? '' : ' out'}" href="#/p/${encodeURIComponent(p.slug)}">
+    <div class="tile"><img src="${esc(p.images[0] || '')}" alt="" loading="lazy" decoding="async">${p.stock ? '' : '<span class="tag-out">Agotado</span>'}</div>
     <div class="card-t">
       <span class="card-l">${esc(p.line)}</span>
       <h3>${esc(p.name)}</h3>
@@ -145,12 +149,13 @@ function rangeLabel(f) {
 
 function homeBody(f) {
   const res = applyFilters(f);
+  const hid = f.a ? 0 : applyFilters({ ...f, a: true }).length - res.length;
   const plain = !hasFilters(f);
   const chip = (label, href, on, cls = '') => `<a class="chip ${cls}${on ? ' on' : ''}" href="${esc(href)}"${on ? ' aria-current="true"' : ''}>${esc(label)}</a>`;
   let h = `<nav class="chipbar" aria-label="Categorías">${chip('Todo', homeHash({ ...f, d: '', l: [] }), !f.d)}${depts().map((d) => chip(d, homeHash({ ...f, d: slugify(d), l: [] }), f.d === slugify(d))).join('')}</nav>`;
 
   if (f.d) {
-    const ls = linesOf(f.d);
+    const ls = linesOf(f.d, f.a).filter((l) => l.n || f.l.includes(l.slug));
     if (ls.length > 1) {
       h += `<nav class="chipbar sub" aria-label="Líneas">${chip('Todas', homeHash({ ...f, l: [] }), !f.l.length, 'sm')}${ls.map((l) => {
         const on = f.l.includes(l.slug);
@@ -161,13 +166,13 @@ function homeBody(f) {
 
   if (plain) {
     h += `<section class="cats"><h2 class="h2">Categorías</h2><div class="cat-grid">${depts().map((d) => {
-      const list = products.filter((p) => p.department === d);
+      const list = products.filter((p) => p.department === d && (f.a || p.stock));
       const pic = (byId.get(DEPT_IMG[d]) || list[0])?.images[0] || '';
       return `<a class="cat" href="${esc(homeHash({ ...EMPTY, d: slugify(d) }))}"><div class="cat-img"><img src="${esc(pic)}" alt="" loading="lazy"></div><div class="cat-t"><strong>${esc(d)}</strong><span>${plural(list.length, 'producto', 'productos')}</span></div></a>`;
     }).join('')}</div></section>`;
   }
 
-  const nf = f.l.length + (f.min != null || f.max != null ? 1 : 0) + (f.s ? 1 : 0);
+  const nf = f.l.length + (f.min != null || f.max != null ? 1 : 0) + (f.s ? 1 : 0) + (f.a ? 1 : 0);
   const title = plain ? 'Todos los productos' : f.d ? (depts().find((d) => slugify(d) === f.d) || 'Productos') : 'Resultados';
   h += `<div class="toolbar"><div class="tb-t"><h2 class="h2">${esc(title)}</h2><span class="count">${plural(res.length, 'producto', 'productos')}</span></div>
     <button type="button" class="btn-f" data-act="filters" aria-haspopup="dialog">${ICON.filter}Filtros${nf ? `<b>${nf}</b>` : ''}</button></div>`;
@@ -176,14 +181,17 @@ function homeBody(f) {
   if (f.q.trim()) pills.push([`“${f.q.trim()}”`, { ...f, q: '' }]);
   if (!f.d) for (const s of f.l) { const l = linesOf('').find((x) => x.slug === s); if (l) pills.push([l.name, { ...f, l: f.l.filter((x) => x !== s) }]); }
   if (f.min != null || f.max != null) pills.push([rangeLabel(f), { ...f, min: null, max: null }]);
+  if (f.a) pills.push(['Con agotados', { ...f, a: false }]);
   if (pills.length) {
     h += `<div class="active">${pills.map(([t, nf2]) => `<a class="chip sm x" href="${esc(homeHash(nf2))}" aria-label="Quitar filtro ${esc(t)}">${esc(t)}</a>`).join('')}
       <a class="clear" href="#/">Limpiar todo</a></div>`;
   }
 
   h += res.length
-    ? `<div class="grid">${res.map(card).join('')}</div>`
-    : `<div class="empty"><strong>Sin resultados</strong>No encontramos productos con esa búsqueda o esos filtros.<br><a class="btn" href="#/">Ver todo el catálogo</a></div>`;
+    ? `<div class="grid">${res.map(card).join('')}</div>${hid ? `<p class="more-out">${plural(hid, 'producto agotado oculto', 'productos agotados ocultos')} · <a href="${esc(homeHash({ ...f, a: true }))}">Mostrar</a></p>` : ''}`
+    : hid
+      ? `<div class="empty"><strong>Sin productos disponibles</strong>${hid === 1 ? 'Hay 1 producto agotado que coincide' : `Hay ${hid} productos agotados que coinciden`} con tu búsqueda.<br><a class="btn" href="${esc(homeHash({ ...f, a: true }))}">Mostrar agotados</a></div>`
+      : `<div class="empty"><strong>Sin resultados</strong>No encontramos productos con esa búsqueda o esos filtros.<br><a class="btn" href="#/">Ver todo el catálogo</a></div>`;
   return h;
 }
 
@@ -213,7 +221,8 @@ function paintSheet(f) {
   const sec = `
     <section><h3>Ordenar por</h3><div class="pills">${SORTS.map(([k, t]) => pill(t, `data-act="f-sort" data-v="${k}"`, f.s === k)).join('')}</div></section>
     <section><h3>Categoría</h3><div class="pills">${pill('Todas', 'data-act="f-dept" data-v=""', !f.d)}${depts().map((d) => pill(d, `data-act="f-dept" data-v="${slugify(d)}"`, f.d === slugify(d))).join('')}</div></section>
-    <section><h3>Línea</h3><div class="pills">${linesOf(f.d).map((l) => pill(l.name, `data-act="f-line" data-v="${esc(l.slug)}"`, f.l.includes(l.slug))).join('')}</div></section>`;
+    <section><h3>Línea</h3><div class="pills">${linesOf(f.d, f.a).filter((l) => l.n || f.l.includes(l.slug)).map((l) => pill(l.name, `data-act="f-line" data-v="${esc(l.slug)}"`, f.l.includes(l.slug))).join('')}</div></section>
+    <section><h3>Disponibilidad</h3><div class="pills">${pill('Mostrar agotados', 'data-act="f-out"', f.a)}</div></section>`;
   const ranges = RANGES.map((r, i) => pill(r[2], `data-act="f-range" data-v="${i}"`, f.min === r[0] && f.max === r[1])).join('');
 
   if (!body || !focusPrice) {
@@ -252,8 +261,8 @@ function renderProduct(slug) {
   if (!state.pdp || state.pdp.slug !== slug) state.pdp = { slug, v: null, q: 1 };
   document.title = `${p.name} · ${CONFIG.storeName}`;
   const imgs = p.images.length ? p.images : [''];
-  let rel = products.filter((x) => x.ls === p.ls && x.id !== p.id);
-  if (rel.length < 4) rel = rel.concat(products.filter((x) => x.ds === p.ds && x.ls !== p.ls)).slice(0, 10);
+  let rel = products.filter((x) => x.stock && x.ls === p.ls && x.id !== p.id);
+  if (rel.length < 4) rel = rel.concat(products.filter((x) => x.stock && x.ds === p.ds && x.ls !== p.ls)).slice(0, 10);
   rel = rel.slice(0, 10);
 
   app.innerHTML = `
@@ -268,7 +277,7 @@ function renderProduct(slug) {
           <p class="crumbs"><a href="${esc(homeHash({ ...EMPTY, d: p.ds }))}">${esc(p.department)}</a> · <a href="${esc(homeHash({ ...EMPTY, d: p.ds, l: [p.ls] }))}">${esc(p.line)}</a></p>
           <h1>${esc(p.name)}</h1>
           <div id="pdp-dyn"></div>
-          <p class="note">Precio en pesos mexicanos. Confirmamos disponibilidad, tiempo de entrega y costo de envío por WhatsApp antes de cerrar tu pedido.</p>
+          <p class="note">${p.stock ? 'Precio en pesos mexicanos. Confirmamos disponibilidad, tiempo de entrega y costo de envío por WhatsApp antes de cerrar tu pedido.' : 'Este producto está agotado por ahora. Escríbenos por WhatsApp y te avisamos cuando vuelva a estar disponible.'}</p>
           <a class="link ask" target="_blank" rel="noopener" href="${esc(waLink(`Hola, me interesa este producto de ${CONFIG.storeName}: ${p.name} (${p.line}).`))}">Preguntar por este producto</a>
         </div>
       </div>
@@ -287,17 +296,18 @@ function renderProduct(slug) {
 function paintPdp() {
   const s = state.pdp; const p = bySlug.get(s.slug);
   const v = s.v != null ? p.variants.find((x) => x.label === s.v) : null;
+  const off = !p.stock;
   const need = p.variants.length && !v;
   const unit = v ? v.price : p.price;
   const priceTxt = need ? (p.min !== p.max ? `${money(p.min)} – ${money(p.max)}` : money(p.min)) : money(unit);
   $('#pdp-dyn').innerHTML = `
-    <p class="pdp-price">${priceTxt}</p>
+    <p class="pdp-price">${priceTxt}${off ? '<span class="tag-out inline">Agotado</span>' : ''}</p>
     ${p.variants.length ? `<div class="opt"><div class="opt-h">${optLabel(p)} <span>${v ? esc(v.label) : 'Elige una opción'}</span></div>
-      <div class="opts" id="opts" role="group" aria-label="${optLabel(p)}">${p.variants.map((x) => `<button type="button" class="chip${v === x ? ' on' : ''}" aria-pressed="${v === x}" data-act="variant" data-v="${esc(x.label)}">${esc(x.label)}</button>`).join('')}</div></div>` : ''}
-    <div class="buybar">
+      <div class="opts" id="opts" role="group" aria-label="${optLabel(p)}">${p.variants.map((x) => `<button type="button" class="chip${v === x ? ' on' : ''}" aria-pressed="${v === x}" data-act="variant" data-v="${esc(x.label)}"${off || x.out ? ' disabled title="Agotado"' : ''}>${esc(x.label)}</button>`).join('')}</div></div>` : ''}
+    <div class="buybar">${off ? '<button type="button" class="btn" disabled>Agotado</button></div>' : `
       <div class="stepper"><button type="button" data-act="pq" data-d="-1" aria-label="Quitar uno">−</button><output aria-label="Cantidad">${s.q}</output><button type="button" data-act="pq" data-d="1" aria-label="Agregar uno">+</button></div>
       <button type="button" class="btn" data-act="add">${need ? 'Elige una opción' : `Agregar · ${money(unit * s.q)}`}</button>
-    </div>`;
+    </div>`}`;
 }
 
 /* ---------- Carrito ---------- */
@@ -308,9 +318,9 @@ const saveCart = () => { try { localStorage.setItem(CART_KEY, JSON.stringify(car
 
 function cartLines() {
   return cart.map((c) => {
-    const p = byId.get(c.id); if (!p) return null;
+    const p = byId.get(c.id); if (!p || !p.stock) return null;
     const v = c.v != null ? p.variants.find((x) => x.label === c.v) : null;
-    if (c.v != null && !v) return null;
+    if (c.v != null && (!v || v.out)) return null;
     const price = v ? v.price : p.price;
     return { c, p, v, price, sum: price * c.q };
   }).filter(Boolean);
@@ -417,6 +427,7 @@ document.addEventListener('click', (e) => {
     sheet.querySelectorAll('[data-price]').forEach((i) => { i.value = nf[i.dataset.price] ?? ''; });
     setFilters(nf);
   }
+  else if (act === 'f-out') setFilters({ ...f, a: !f.a });
   else if (act === 'f-clear') { sheet.querySelectorAll('[data-price]').forEach((i) => { i.value = ''; }); setFilters({ ...EMPTY, q: f.q }); }
   else if (act === 'back') { if (state.steps > 1) { e.preventDefault(); history.back(); } }
   else if (act === 'thumb') { const t = $('#track'); t.scrollTo({ left: t.clientWidth * +el.dataset.i, behavior: 'smooth' }); }
@@ -424,6 +435,7 @@ document.addEventListener('click', (e) => {
   else if (act === 'pq') { state.pdp.q = Math.min(99, Math.max(1, state.pdp.q + +el.dataset.d)); paintPdp(); }
   else if (act === 'add') {
     const s = state.pdp; const p = bySlug.get(s.slug);
+    if (!p.stock) return;
     if (p.variants.length && s.v == null) {
       const o = $('#opts'); o.classList.remove('shake'); void o.offsetWidth; o.classList.add('shake');
       o.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('Elige una opción primero'); return;
