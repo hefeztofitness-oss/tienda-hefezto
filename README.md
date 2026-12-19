@@ -2,6 +2,8 @@
 
 Tienda en línea de Hefezto: catálogo con categorías, filtros, búsqueda y carrito. El pedido se manda por WhatsApp.
 
+Publicada en https://hefeztofitness-oss.github.io/tienda-hefezto/ (GitHub Pages, rama `main`). Cada cambio que se sube a `main` se publica solo en uno o dos minutos.
+
 Es un sitio estático (HTML, CSS y JavaScript, sin instalación). Para verla en tu computadora:
 
 ```bash
